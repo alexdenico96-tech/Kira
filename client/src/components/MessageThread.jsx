@@ -1,6 +1,6 @@
 import KiraAudioMessage from "./KiraAudioMessage.jsx";
 import KiraVoiceWave from "./KiraVoiceWave.jsx";
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { FileDown, PanelsTopLeft } from "lucide-react";
 import Markdown from "./Markdown.jsx";
 import ImageGenerationAnimation from "./ImageGenerationAnimation.jsx";
@@ -173,38 +173,12 @@ function AssistantAnswer({ m, onTick, token }) {
   );
 }
 
-export default function MessageThread({
-  messages,
-  loading,
-  loadingLabel,
-  generatingImage = false,
-  progress,
-  token,
-  onOpenArtifact
-}) {
-  const endRef = useRef(null);
-
-  // Durante a "digitação", acompanha o texto só se o usuário já estiver perto do fim.
-  function followTyping() {
-    const end = endRef.current;
-    const scroller = end?.closest("main");
-    if (!scroller) return;
-    if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 160) {
-      scroller.scrollTop = scroller.scrollHeight;
-    }
-  }
-
-  useEffect(() => {
-    endRef.current?.scrollIntoView({
-      behavior: "smooth"
-    });
-  }, [messages, loading, progress?.steps?.length]);
-
+// KIRA_PERF_V1: cada mensagem só é redesenhada quando ela mesma muda
+// (antes, cada atualização de progresso redesenhava a conversa inteira, inclusive o markdown antigo).
+const MessageRow = memo(function MessageRow({ m, token, onOpenArtifact, followTyping }) {
   return (
-    <div className="w-full max-w-2xl mx-auto flex flex-col gap-6 py-8">
-      {messages.map((m, i) =>
         m.role === "user" ? (
-          <div key={i} className="kira-message flex justify-end">
+          <div className="kira-message flex justify-end">
             <div className="max-w-[80%] flex flex-col items-end gap-1.5">
               {m.previewImages?.length > 0 && (
                 <div className="grid max-w-[300px] grid-cols-3 gap-1.5">
@@ -241,7 +215,7 @@ export default function MessageThread({
             </div>
           </div>
         ) : (
-          <div key={i} className="kira-message flex gap-3">
+          <div className="kira-message flex gap-3">
             <Avatar />
 
             <div className="flex-1 pt-0.5 min-w-0">
@@ -297,7 +271,42 @@ export default function MessageThread({
             </div>
           </div>
         )
-      )}
+  );
+});
+
+export default function MessageThread({
+  messages,
+  loading,
+  loadingLabel,
+  generatingImage = false,
+  progress,
+  token,
+  onOpenArtifact
+}) {
+  const endRef = useRef(null);
+
+  // Durante a "digitação", acompanha o texto só se o usuário já estiver perto do fim.
+  const followTyping = useCallback(() => {
+    const end = endRef.current;
+    const scroller = end?.closest("main");
+    if (!scroller) return;
+    if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 160) {
+      scroller.scrollTop = scroller.scrollHeight;
+    }
+  }, []);
+  const openArtifactRef = useRef(onOpenArtifact);
+  openArtifactRef.current = onOpenArtifact;
+  const openArtifact = useCallback(artifact => openArtifactRef.current?.(artifact), []);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({
+      behavior: "smooth"
+    });
+  }, [messages, loading, progress?.steps?.length]);
+
+  return (
+    <div className="w-full max-w-2xl mx-auto flex flex-col gap-6 py-8">
+      {messages.map((m, i) => <MessageRow key={i} m={m} token={token} onOpenArtifact={openArtifact} followTyping={followTyping} />)}
 
 
 {loading && (

@@ -872,3 +872,53 @@ html:has(.kira-landing), body:has(.kira-landing) { overflow-y: auto !important; 
 
 .kira-voice-transcript__request { margin-top: 6px; color: var(--kira-text); }
 .kira-voice-transcript__request span { font-weight: 600; color: var(--kira-light-3); }
+
+
+/* ---------- KIRA_PERF_V1: desempenho enquanto a Kira gera ---------- */
+/* Manchas de luz: o degradê radial já é suave; o blur(90px) em áreas do tamanho da tela era muito caro. */
+.kira-aurora__blob { filter: none; }
+.kira-aurora__blob--1 { background: radial-gradient(circle at 35% 35%, var(--kira-light-1), transparent 66%); }
+.kira-aurora__blob--2 { background: radial-gradient(circle at 50% 50%, var(--kira-light-2), transparent 66%); }
+.kira-aurora__blob--3 { background: radial-gradient(circle at 50% 50%, var(--kira-light-3), transparent 64%); }
+/* Feixe: antes era redesenhado e desfocado a cada quadro (ângulo animado + blur 40px).
+   Agora é um degradê fixo que só gira (feito pela placa de vídeo) e só quando a Kira está trabalhando. */
+.kira-aurora__beam {
+  inset: auto;
+  left: 50%;
+  top: 50%;
+  width: 170vmax;
+  height: 170vmax;
+  margin: -85vmax 0 0 -85vmax;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg,
+    transparent 0deg,
+    color-mix(in srgb, var(--kira-light-1) 7%, transparent) 20deg,
+    color-mix(in srgb, var(--kira-light-1) 13%, transparent) 40deg,
+    color-mix(in srgb, var(--kira-light-1) 7%, transparent) 60deg,
+    transparent 95deg,
+    transparent 185deg,
+    color-mix(in srgb, var(--kira-light-2) 6%, transparent) 210deg,
+    color-mix(in srgb, var(--kira-light-2) 12%, transparent) 230deg,
+    color-mix(in srgb, var(--kira-light-2) 6%, transparent) 250deg,
+    transparent 285deg);
+  -webkit-mask: radial-gradient(circle, transparent 4%, #000 30%);
+  mask: radial-gradient(circle, transparent 4%, #000 30%);
+  filter: none;
+  will-change: transform;
+  animation: kiraSpin 18s linear infinite;
+  animation-play-state: paused;
+}
+.kira-aurora.is-busy .kira-aurora__beam { animation-play-state: running; }
+@keyframes kiraSpin { to { transform: rotate(360deg); } }
+/* Cartão de progresso: fundo sólido (sem desfocar o que está atrás). */
+.kira-progress--compact { backdrop-filter: none; -webkit-backdrop-filter: none; background: color-mix(in srgb, var(--kira-panel) 92%, transparent); }
+
+/* Modo leve: celulares, aparelhos modestos ou escolha do usuário. */
+html.kira-lite *, html.kira-lite *::before, html.kira-lite *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html.kira-lite { --kira-panel-glass: color-mix(in srgb, var(--kira-panel) 96%, transparent); }
+html.kira-lite .kira-aurora__blob { animation: none !important; will-change: auto; }
+html.kira-lite .kira-aurora__beam { display: none; }
+html.kira-lite .kira-glow-border::before, html.kira-lite .kira-glow-border::after,
+html.kira-lite .kira-avatar.is-live::after, html.kira-lite .kira-gradient-text { animation: none !important; }
+html.kira-lite .kira-avatar.is-live::before { animation-duration: 3s; }
+html.kira-lite .kira-landing__nav, html.kira-lite .kira-auth-card, html.kira-lite .kira-feature { background: var(--kira-panel); }

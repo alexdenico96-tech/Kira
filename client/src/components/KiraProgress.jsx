@@ -60,7 +60,7 @@ export default function KiraProgress({ steps = [], mode = "chat", startedAt = Da
   const toggle = () => setOpen(value => { saveOpen(!value); return !value; });
 
   return (
-    <div className={`kira-progress kira-progress--compact kira-glow-border${open ? " is-open" : ""}`} role="status" aria-live="polite">
+    <div className={`kira-progress kira-progress--compact${open ? " is-open" : ""}`} role="status" aria-live="polite">
       <button type="button" className="kira-progress__toggle" onClick={toggle} aria-expanded={open}
         title={open ? "Ocultar o processo" : "Ver o processo"} aria-label={`${TITLES[mode] || TITLES.chat}: ${currentLabel}. ${open ? "Ocultar" : "Ver"} as etapas`}>
         <span className="kira-progress__orb" />

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { X, Sun, Moon, HelpCircle, Gauge, MessageSquareHeart, Send, ShieldCheck, Brain, Trash2 } from "lucide-react";
 import { LegalContent } from "./LegalDocuments.jsx";
+import { liteChoice, setLiteChoice, isLite } from "../lib/performance.js";
 import { getUsage, sendFeedback, getMemory, setMemoryEnabled, deleteMemory, clearMemory } from "../lib/api.js";
 
 const TABS = [
@@ -11,6 +12,31 @@ const TABS = [
   { id: "feedback", label: "Comentários", icon: MessageSquareHeart },
   { id: "legal", label: "Termos e privacidade", icon: ShieldCheck }
 ];
+
+function PerformanceChoice() {
+  const [choice, setChoice] = useState(liteChoice);
+  const [active, setActive] = useState(() => isLite());
+  const options = [
+    { id: "auto", label: "Automático", hint: "Leve em celulares e aparelhos mais simples" },
+    { id: "on", label: "Leve", hint: "Mais rápido: sem efeito de vidro e fundo parado" },
+    { id: "off", label: "Completo", hint: "Todos os efeitos de luz e vidro" }
+  ];
+  return (
+    <div className="mt-6">
+      <p className="text-sm font-body font-medium text-paper">Efeitos visuais</p>
+      <p className="text-xs font-body text-mist mt-0.5 mb-3">Se a Kira ficar lenta enquanto gera algo, use o modo Leve. Agora: <span className="text-paper">{active ? "leve" : "completo"}</span>.</p>
+      <div className="grid grid-cols-3 gap-2">
+        {options.map(o => (
+          <button key={o.id} onClick={() => { setChoice(o.id); setActive(setLiteChoice(o.id)); }}
+            className={`rounded-xl border p-3 text-left transition-colors ${choice === o.id ? "border-neon bg-panel2" : "border-line hover:border-neon/40"}`}>
+            <p className="text-sm font-body font-medium text-paper">{o.label}</p>
+            <p className="text-[11px] font-body text-mist mt-0.5 leading-snug">{o.hint}</p>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function AppearanceTab({ theme, setTheme }) {
   return (
@@ -34,6 +60,7 @@ function AppearanceTab({ theme, setTheme }) {
           <p className="text-xs font-body text-mist mt-0.5">Fundo claro, alto contraste</p>
         </button>
       </div>
+      <PerformanceChoice />
     </div>
   );
 }
