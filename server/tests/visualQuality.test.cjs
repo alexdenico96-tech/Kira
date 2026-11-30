@@ -53,5 +53,8 @@ test('prompts de projeto incluem direção visual, exceto backend puro', async (
   const { artifactQualityPrompt } = await import('../lib/artifactQuality.js');
   assert.match(developerPrompt('Crie um dashboard em React'), /DIREÇÃO VISUAL/);
   assert.doesNotMatch(developerPrompt('Crie uma API REST em Express com postgres'), /DIREÇÃO VISUAL/);
-  assert.match(artifactQualityPrompt('Crie uma landing page para clínica odontológica'), /--primary: #0e7490/);
+  const clinic = artifactQualityPrompt('Crie uma landing page para clínica odontológica');
+  assert.match(clinic, /--primary: #[0-9a-f]{6}/);
+  assert.match(clinic, /DIREÇÃO DE ARTE SORTEADA: "[^"]+"/);
+  assert.match(clinic, /PADRÃO DE CÓDIGO/);
 });

@@ -219,7 +219,12 @@ const MessageRow = memo(function MessageRow({ m, token, onOpenArtifact, followTy
             <Avatar />
 
             <div className="flex-1 pt-0.5 min-w-0">
-              {m.isError ? (
+              {m.stopped ? (
+                <>
+                  <KiraTrace trace={m.trace} />
+                  <p className="kira-stopped-note"><span aria-hidden="true">■</span> Geração interrompida. Nada foi salvo; é só pedir de novo quando quiser.</p>
+                </>
+              ) : m.isError ? (
                 <div className="rounded-lg border border-coral/30 bg-coral/10 px-3 py-2 text-sm text-coral font-body">
                   {m.content}
                 </div>

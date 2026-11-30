@@ -922,3 +922,10 @@ html.kira-lite .kira-glow-border::before, html.kira-lite .kira-glow-border::afte
 html.kira-lite .kira-avatar.is-live::after, html.kira-lite .kira-gradient-text { animation: none !important; }
 html.kira-lite .kira-avatar.is-live::before { animation-duration: 3s; }
 html.kira-lite .kira-landing__nav, html.kira-lite .kira-auth-card, html.kira-lite .kira-feature { background: var(--kira-panel); }
+
+/* KIRA_STOP_V1 */
+.kira-stop-btn { background: color-mix(in srgb, var(--kira-text) 88%, transparent); color: var(--kira-bg); box-shadow: 0 0 0 4px color-mix(in srgb, var(--kira-text) 12%, transparent); transition: transform .15s ease, box-shadow .2s ease; }
+.kira-stop-btn:hover { transform: scale(1.06); box-shadow: 0 0 0 6px color-mix(in srgb, var(--kira-text) 16%, transparent); }
+.kira-stop-btn:focus-visible { outline: 2px solid var(--kira-accent2); outline-offset: 2px; }
+.kira-stopped-note { display: inline-flex; align-items: center; gap: 8px; margin-top: 2px; padding: 6px 12px; border-radius: 999px; font-size: 13px; color: var(--kira-muted); border: 1px solid var(--kira-line); background: color-mix(in srgb, var(--kira-panel) 70%, transparent); }
+.kira-stopped-note span { font-size: 9px; color: var(--kira-text); }

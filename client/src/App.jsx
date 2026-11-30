@@ -68,6 +68,7 @@ export default function App() {
   const [loadingLabel, setLoadingLabel] = useState("pensando…");
   const [generatingImage, setGeneratingImage] = useState(false);
   // Fases em tempo real enviadas pelo servidor (construindo, fase 1 finalizada...).
+  const abortRef = useRef(null); // KIRA_STOP_V1
   const [progress, setProgress] = useState({ steps: [], mode: "chat", startedAt: 0 });
 
   const [error, setError] = useState(null);
@@ -229,6 +230,8 @@ export default function App() {
     );
 
     setLoading(true);
+    const controller = new AbortController(); // KIRA_STOP_V1
+    abortRef.current = controller;
     const startedAt = Date.now();
     let liveSteps = [];
     let liveMode = shouldAnimateImage ? "image" : image ? "vision" : audio ? "audio" : "chat";
@@ -243,7 +246,8 @@ export default function App() {
           image,
           images,
           audio,
-          artifactId: activeArtifact?.id || null
+          artifactId: activeArtifact?.id || null,
+          signal: controller.signal
         },
         (event) => {
           liveSteps = mergeProgress(liveSteps, event);
@@ -302,6 +306,21 @@ export default function App() {
 
       return true;
     } catch (e) {
+      // KIRA_STOP_V1: interrompido pelo usuário — não é erro; mostra o que já tinha sido feito.
+      if (e?.name === "AbortError" || controller.signal.aborted) {
+        const doneSteps = liveSteps.filter((step) => step.state === "done");
+        setMessages((m) => [
+          ...m,
+          {
+            role: "assistant",
+            stopped: true,
+            content: "",
+            trace: doneSteps.length ? { steps: doneSteps, seconds: Math.max(1, Math.round((Date.now() - startedAt) / 1000)) } : null
+          }
+        ]);
+        setTimeout(refreshConversations, 1200); // o servidor descarta a conversa nova logo após o Parar
+        return true;
+      }
       setError(e.message);
 
       setMessages((m) => [
@@ -316,12 +335,17 @@ export default function App() {
       return false;
     } finally {
       submittingRef.current = false;
+      abortRef.current = null;
 
       setLoading(false);
       setGeneratingImage(false);
       setLoadingLabel("pensando…");
       setProgress((current) => ({ ...current, steps: [] }));
     }
+  }
+
+  function stopGeneration() {
+    abortRef.current?.abort();
   }
 
   if (!session) {
@@ -369,6 +393,7 @@ export default function App() {
                 value={input}
                 onChange={setInput}
                 onSubmit={handleSubmit}
+                onStop={stopGeneration}
                 loading={loading}
                 autoFocus
               />
@@ -411,6 +436,7 @@ export default function App() {
                   value={input}
                   onChange={setInput}
                   onSubmit={handleSubmit}
+                  onStop={stopGeneration}
                   loading={loading}
                 />
               </footer>

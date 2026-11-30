@@ -32,13 +32,15 @@ import { progressStream } from "./lib/progressStream.js";
 import { inspectReactProject } from "./lib/reactChecks.js";
 import { inspectProjectIntegrity, repairMissingDependencies, repairRouterFutureFlags, detectDatabaseRequest, databaseProjectPrompt } from "./lib/projectChecks.js";
 import { projectDeliveryMessage } from "./lib/projectDelivery.js";
+import { varyDocDesign, DOC_STYLE_NAMES, THEMES as DOC_THEMES } from "./lib/files/themes.js";
 import { androidAssetLinks } from "./lib/androidApp.js";
 import { buildChecklist, checklistBlock, checklistIssues, checklistSize } from "./lib/requestChecklist.js";
 import { detectCarouselRequest, detectCarouselFormat, isCarouselEdit, CREATE_CAROUSEL_TOOL, carouselPlannerPrompt, normalizeCarouselSpec, inspectCarousel, fallbackCarousel, FORMATS as CAROUSEL_FORMATS } from "./lib/carousel/spec.js";
 import { renderCarousel, measureCarousel, carouselPdf, carouselZip } from "./lib/carousel/render.js";
 import { buildHistory, needsSummary, summaryPrompt, acceptSummary, memoryExtractionPrompt, parseMemoryChanges, shouldExtractMemory, memoryBlock, RECENT_MESSAGES } from "./lib/memory.js";
 import { createFaithfulImage, readImageMeta, isImageEditFollowUp, isReferenceImageRequest } from "./lib/imageFidelity.js";
-import { buildDesignBrief } from "./lib/designDirection.js";
+import { buildDesignBrief, detectDomain, setArtDirectionResolver } from "./lib/designDirection.js";
+import { chooseArtDirection, artDirectionIssues } from "./lib/artDirection.js";
 import { currentDateLine, needsWebSearch, webSearchAnswer, looksOutdated } from "./lib/webSearch.js";
 import { FORMATS as FILE_FORMATS, detectFileRequest, filePlannerPrompt, renderFile, normalizeSpec as normalizeFileSpec, inspectFileSpec, detectLanguage, detectCurrency, langOf } from "./lib/files/index.js";
 import { inspectProjectSyntax } from "./lib/syntaxGate.js";
@@ -95,6 +97,8 @@ import {
   clearUserMemories,
   countUserMessages,
   saveProjectBrief,
+  recordDesignChoice,
+  recentDesignChoices,
   getProjectBrief
 } from "./lib/store.js";
 
@@ -389,13 +393,28 @@ async function createKiraFile({ format, request, history = [], groqHistory = [],
     return { bytes, mimeType: file.endsWith(".png") ? "image/png" : file.endsWith(".webp") ? "image/webp" : "image/jpeg" };
   };
 
-  step("file-render", `Montando o arquivo ${label}`);
+  // KIRA_DOC_VARIETY_V1: tema e modelo de layout variam; não repete o que este usuário recebeu por último.
+  if (format !== "csv") {
+    const [recentThemes, recentStyles] = await Promise.all([
+      recentDesignChoices(userId, "doc-theme", 3).catch(() => []),
+      recentDesignChoices(userId, "doc-style", 2).catch(() => [])
+    ]);
+    const keepTheme = buildChecklist(request).colors.length > 0 || /\b(tema|theme|paleta)\s+["“]?\w+/i.test(request);
+    const chosen = varyDocDesign({ theme: spec.theme, style: spec.style, recentThemes, recentStyles, keepTheme });
+    raw = { ...(raw && typeof raw === "object" ? raw : {}), theme: chosen.theme, style: chosen.style };
+    console.info(`[kira-file] design theme=${chosen.theme} (modelo pediu ${spec.theme}) style=${chosen.style} recent_themes=${recentThemes.join(",")}`);
+  }
+  step("file-render", `Montando o arquivo ${label}`, format === "csv" ? "" : `tema ${DOC_THEMES[raw.theme]?.name || raw.theme} · modelo ${DOC_STYLE_NAMES[raw.style] || raw.style}`);
   const rendered = await renderFile(raw, format, { resolveImage, lang, currency });
   if (imageSlides) step("file-images", "Imagens prontas", "", "done");
   const saved = await saveGeneratedFile(userId, { id: randomUUID(), name: rendered.fileName, format, mime: rendered.mime, buffer: rendered.buffer, summary: rendered.summary });
   step("file-render", `${label} pronto · ${rendered.summary}`, formatBytes(saved.size), "done");
   console.info(`[kira-file] format=${format} provider=${provider} lang=${lang} size=${saved.size} summary="${rendered.summary}" remaining_issues=${issues.length}`);
-  const file = { id: saved.id, name: saved.name, format, label, size: saved.size, summary: rendered.summary, title: rendered.spec.title, theme: rendered.spec.theme, lang };
+  if (format !== "csv") {
+    recordDesignChoice(userId, "doc-theme", rendered.spec.theme).catch(() => {});
+    if (rendered.spec.style) recordDesignChoice(userId, "doc-style", rendered.spec.style).catch(() => {});
+  }
+  const file = { id: saved.id, name: saved.name, format, label, size: saved.size, summary: rendered.summary, title: rendered.spec.title, theme: rendered.spec.theme, style: rendered.spec.style, lang };
   return { file, provider, reply: (FILE_REPLY[lang] || FILE_REPLY.pt)(rendered.spec.title, label, rendered.summary) };
 }
 
@@ -658,6 +677,26 @@ const VISUAL_REFERENCE_NOTE = `REFERÊNCIA VISUAL ANEXADA: a imagem a seguir é 
 // KIRA_WEB_SEARCH_V1: data/hora reais em todo prompt — sem isso a Kira "vive" no ano do treinamento.
 // KIRA_MEMORY_V1: memória do usuário + resumo da conversa entram no prompt de TODA chamada desta requisição.
 const requestMemory = new AsyncLocalStorage();
+setArtDirectionResolver(() => requestMemory.getStore()?.artDirection || null); // KIRA_ART_DIRECTION_V1
+
+// KIRA_STOP_V1: botão "Parar". Quando o usuário interrompe, a conexão fecha; o cancelador da requisição
+// corta na hora TODAS as chamadas externas dela (Gemini, Groq, Cloudflare...) e nada pela metade é salvo.
+const stopError = () => Object.assign(new Error("Geração interrompida pelo usuário."), { name: "AbortError", kiraStopped: true });
+const anySignal = signals => {
+  if (typeof AbortSignal.any === "function") return AbortSignal.any(signals);
+  const ctrl = new AbortController();
+  for (const s of signals) { if (s.aborted) { ctrl.abort(s.reason); break; } s.addEventListener("abort", () => ctrl.abort(s.reason), { once: true }); }
+  return ctrl.signal;
+};
+const baseFetch = globalThis.fetch;
+globalThis.fetch = function kiraFetch(input, init = {}) {
+  const stop = requestMemory.getStore()?.stop;
+  if (!stop) return baseFetch(input, init);
+  if (stop.signal.aborted) return Promise.reject(stopError());
+  return baseFetch(input, { ...init, signal: init?.signal ? anySignal([init.signal, stop.signal]) : stop.signal });
+};
+const generationStopped = () => Boolean(requestMemory.getStore()?.stop?.signal.aborted);
+const assertNotStopped = () => { if (generationStopped()) throw stopError(); };
 function systemPrompt() {
   const store = requestMemory.getStore();
   const memory = store?.memory, checklist = store?.checklist;
@@ -935,8 +974,11 @@ function artifactEditPrompt(artifact, request, brief = null) {
   const briefBlock = brief?.requirements?.length
     ? `\nRequisitos originais do projeto (continuam valendo; não remova nem quebre nenhum, a menos que o pedido atual mande):\n${brief.requirements.map(r => `- ${r.text}`).join("\n")}`
     : brief?.request ? `\nPedido original que criou o projeto: ${String(brief.request).slice(0, 1500)}` : "";
+  const directionBlock = brief?.direction?.name
+    ? `\nDireção de arte do projeto: "${brief.direction.name}" (fontes ${brief.direction.fonts?.display} + ${brief.direction.fonts?.body}). Mantenha essa linguagem visual nas partes novas, a menos que o pedido mude o estilo.`
+    : "";
   return `Projeto existente: ${artifact.name}
-Versão atual: v${artifact.version}${briefBlock}
+Versão atual: v${artifact.version}${briefBlock}${directionBlock}
 Pedido do usuário: ${request}
 
 Arquivos do projeto (manifesto; conteúdo não incluído):
@@ -993,8 +1035,19 @@ function kiraWantsGeneratedImage(value) {
 // ---------- Chat (Kira) ----------
 
 app.post("/api/chat", requireAuth, progressStream, async (req, res) => {
-  const step = req.progress; // KIRA_PROGRESS_STREAM_V1: fases visíveis no chat
-  requestMemory.enterWith({ memory: "", checklist: "" });
+  const stop = new AbortController();
+  const reqStore = { memory: "", checklist: "", stop };
+  requestMemory.enterWith(reqStore);
+  res.on("close", () => {
+    if (res.writableEnded) return;
+    stop.abort();
+    // Conversa criada por este pedido e ainda sem resposta: descartada (nada pela metade fica salvo).
+    const fresh = reqStore.newConversationId;
+    if (fresh) deleteConversation(req.user.id, fresh).catch(() => {});
+    console.info(`[kira-stop] user=${req.user?.id} geração interrompida pelo usuário${fresh ? " · conversa nova descartada" : ""}`);
+  });
+  // KIRA_PROGRESS_STREAM_V1: fases visíveis no chat. Cada nova fase também é um ponto de parada.
+  const step = (...args) => { assertNotStopped(); return req.progress(...args); };
   let voiceInfo = null; // KIRA_AUDIO_FIDELITY_V1: o que a Kira ouviu e o pedido usado
   const chatStartedAt = Date.now();
   res.once("finish", () => console.info(`[kira-chat] status=${res.statusCode} duration_ms=${Date.now()-chatStartedAt}`));
@@ -1049,7 +1102,10 @@ app.post("/api/chat", requireAuth, progressStream, async (req, res) => {
     let conv = conversationId ? await getConversation(req.user.id, conversationId) : null;
     if (!conv) {
       const title = textMessage.length > 48 ? textMessage.slice(0, 48) + "…" : textMessage;
+      assertNotStopped();
       conv = await createConversation(req.user.id, title);
+      requestMemory.getStore().newConversationId = conv.id; // KIRA_STOP_V1: apagada se o usuário parar já na 1ª mensagem
+      if (generationStopped()) { await deleteConversation(req.user.id, conv.id).catch(() => {}); throw stopError(); }
     }
 
     // KIRA_MEMORY_V1: últimas mensagens completas + resumo das antigas + fatos do usuário.
@@ -1248,8 +1304,14 @@ app.post("/api/chat", requireAuth, progressStream, async (req, res) => {
         step('understand', `Checklist com ${requirements.length} requisitos`, requirements.slice(0, 3).map(r => r.text).join(' · '), 'done');
       } else if (wantsArtifact && !reply) step('understand', 'Pedido entendido', '', 'done');
       if (wantsArtifact && !reply) {
+        // KIRA_ART_DIRECTION_V1: sorteia a direção de arte uma vez, evitando as que este usuário viu por último.
+        const recentDirections = await recentDesignChoices(req.user.id, "web", 6).catch(() => []);
+        const artDirection = chooseArtDirection({ domain: detectDomain(textMessage).id, message: textMessage, recent: recentDirections,
+          dark: /\b(dark|escur[oa]|modo escuro|preto|black)\b/i.test(textMessage), light: /\b(claro|light|branco)\b/i.test(textMessage) });
+        requestMemory.getStore().artDirection = artDirection;
+        console.info(`[kira-design] direction=${artDirection.id} forced=${artDirection.forced} recent=${recentDirections.join(",")}`);
         const brief = buildDesignBrief(textMessage);
-        step('design', 'Direção visual definida', `${brief.domain} · ${brief.fonts.display} + ${brief.fonts.body}`, 'done');
+        step('design', `Direção de arte: ${artDirection.name}`, `${brief.fonts.display} + ${brief.fonts.body} · ${brief.domain}`, 'done');
         step('build', 'Construindo o projeto', 'escrevendo os arquivos');
       } else if (editingArtifact && !reply) step('edit', 'Aplicando as alterações');
       // KIRA_PROJECT_INTEGRITY_V1: projetos com banco seguem a estrutura full-stack e passam pelas checagens completas.
@@ -1338,6 +1400,7 @@ app.post("/api/chat", requireAuth, progressStream, async (req, res) => {
           }catch(fixErr){ console.warn("[kira-edit] correção de regressão falhou:", fixErr.status||fixErr.message); }
           console.info(`[kira-edit] regressions_after_fix=${regression.issues.length}`);
         }
+        assertNotStopped();
         const updated=await saveVersionWithOperations(req.user.id,existingArtifact.id,await withProjectImages(normalized.files),args.summary||textMessage.slice(0,160),applied.manifest);
         artifactName=updated.name; artifactFiles=updated.files; responseArtifactId=updated.id; artifactVersion=updated.version;
         step('edit', 'Alterações aplicadas', `${applied.manifest.created.length+applied.manifest.updated.length+applied.manifest.deleted.length} arquivo(s) · v${artifactVersion}`, 'done');
@@ -1367,8 +1430,9 @@ app.post("/api/chat", requireAuth, progressStream, async (req, res) => {
           const req=verifyRequirements(files,requirements,coverage);
           const integrity=inspectProjectIntegrity(files,{database:databaseProject});
           const structural=[...new Set([...quality.issues,...dev.issues,...integrity.blocking])];
-          return { files: quality.files.length ? quality.files : files, coverage, structural, soft:integrity.soft, visual, req,
-            issues:[...structural,...requirementIssues(req),...integrity.soft,...visual.issues] };
+          const soft=[...integrity.soft,...artDirectionIssues(files, requestMemory.getStore()?.artDirection)];
+          return { files: quality.files.length ? quality.files : files, coverage, structural, soft, visual, req,
+            issues:[...structural,...requirementIssues(req),...soft,...visual.issues] };
         };
         // Melhor versão: menos erros estruturais, depois mais requisitos atendidos, depois melhor nota visual.
         const better=(a,b)=> a.structural.length!==b.structural.length ? a.structural.length<b.structural.length
@@ -1466,6 +1530,7 @@ app.post("/api/chat", requireAuth, progressStream, async (req, res) => {
             const patch = await callGroqArtifactUpdateFallback({ systemInstruction: systemPrompt(), message: artifactEditPrompt(existingArtifact, textMessage) });
             const applied=applyFileOperations(existingArtifact.files,patch.changes);
             const normalized=repairGeneratedHtml(applied.files);
+            assertNotStopped();
             const updated=await saveVersionWithOperations(req.user.id,existingArtifact.id,await withProjectImages(normalized.files),patch.summary,applied.manifest);
             artifactName=updated.name; artifactFiles=updated.files; responseArtifactId=updated.id; artifactVersion=updated.version;
             reply = `Atualizei **${artifactName}** para a **v${artifactVersion}**.`;
@@ -1682,13 +1747,17 @@ if (syntax.issues.length) {
     if (fidelityNote && artifactFiles?.length) reply += fidelityNote;
     if (artifactFiles?.length && !responseArtifactId) {
       artifactFiles = await withProjectImages(artifactFiles);
+      assertNotStopped();
       const createdArtifact = await createArtifactVersioned(req.user.id, conv.id, artifactName || "Artifact", artifactFiles, "Criação inicial");
       responseArtifactId = createdArtifact.id;
       artifactVersion = createdArtifact.version;
       const meta=inferProjectMetadata(createdArtifact.name,createdArtifact.files);
       await updateProjectMetadata(req.user.id,createdArtifact.id,meta);
       // KIRA_MEMORY_V1: ficha do projeto (pedido original + checklist) para as próximas edições.
-      await saveProjectBrief(req.user.id,createdArtifact.id,{ request: textMessage.slice(0, 6000), requirements: requirements.length ? requirements : extractRequirementsHeuristic(textMessage), createdAt: new Date().toISOString() }).catch(e=>console.warn("[kira-memory] ficha do projeto não salva:", e.message));
+      const usedDirection = requestMemory.getStore()?.artDirection;
+      await saveProjectBrief(req.user.id,createdArtifact.id,{ request: textMessage.slice(0, 6000), requirements: requirements.length ? requirements : extractRequirementsHeuristic(textMessage), createdAt: new Date().toISOString(),
+        direction: usedDirection ? { id: usedDirection.id, name: usedDirection.name, fonts: usedDirection.fonts, palette: usedDirection.palette } : null }).catch(e=>console.warn("[kira-memory] ficha do projeto não salva:", e.message));
+      if (usedDirection) recordDesignChoice(req.user.id, "web", usedDirection.id).catch(e => console.warn("[kira-design] histórico não salvo:", e.message));
       await setActiveProject(req.user.id,conv.id,createdArtifact.id);
     }
 
@@ -1697,6 +1766,7 @@ if (syntax.issues.length) {
     else if (!imageUrl && !searchInfo && !fileMeta) step('think', 'Resposta pronta', '', 'done');
     const hadAttachment = Boolean(image?.data || audio?.data);
 
+    assertNotStopped(); // KIRA_STOP_V1: nada pela metade fica salvo na conversa
     await appendMessages(req.user.id, conv.id, [
       { role: "user", content: textMessage, hadAttachment },
       { role: "assistant", content: reply, imageUrl, documentName, documentContent, artifactName, artifactFiles, artifactId: responseArtifactId, artifactVersion,
@@ -1711,6 +1781,7 @@ if (syntax.issues.length) {
     res.json({ conversationId: conv.id, title: conv.title, reply, imageUrl, documentName, documentContent, artifactName, artifactFiles, artifactId: responseArtifactId, artifactVersion, usedFallback, route, cacheHit:false,
       sources: searchInfo?.sources || [], searchQueries: searchInfo?.queries || [], searchEntryPoint: searchInfo?.entryPoint || "", file: fileMeta, voice: voiceInfo });
   } catch (err) {
+    if (err?.kiraStopped || generationStopped()) { console.info("[kira-stop] fluxo encerrado sem salvar"); return; }
     console.error(err);
     res.status(500).json({ error: "Erro interno no servidor.", details: String(err) });
   }

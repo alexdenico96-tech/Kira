@@ -1,7 +1,18 @@
 // PDF A4 com capa, títulos no tema, listas, tabelas que quebram página repetindo o cabeçalho,
 // citações, destaques, cabeçalho e numeração de páginas.
 import PDFDocument from 'pdfkit';
-import { themeOf, tint, hex } from './themes.js';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { themeOf, tint, hex, styleOf } from './themes.js';
+
+// KIRA_DOC_VARIETY_V1: títulos com fontes embutidas (as mesmas dos carrosséis), escolhidas pelo tema.
+const FONT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'assets', 'fonts');
+const DISPLAY_FONTS = {
+  serif: 'DMSerifDisplay_400Regular.ttf', elegant: 'PlayfairDisplay_700Bold.ttf', geometric: 'Montserrat_800ExtraBold.ttf',
+  tech: 'SpaceGrotesk_700Bold.ttf', sans: 'Inter_800ExtraBold.ttf'
+};
+const displayKind = head => /Georgia|Cambria/i.test(head) ? 'serif' : /Garamond/i.test(head) ? 'elegant'
+  : /Century Gothic|Trebuchet|Franklin/i.test(head) ? 'geometric' : /Bahnschrift|Segoe UI Semibold/i.test(head) ? 'tech' : 'sans';
 import { inlineRuns } from './inline.js';
 import { langOf } from './language.js';
 
@@ -21,6 +32,10 @@ export async function renderPdf(spec) {
   doc.on('data', c => chunks.push(c));
   const done = new Promise(resolve => doc.on('end', resolve));
 
+  const variant = styleOf(spec.style);
+  let DISPLAY = FONT.bold;
+  try { doc.registerFont('KiraDisplay', path.join(FONT_DIR, DISPLAY_FONTS[displayKind(t.headFont)])); DISPLAY = 'KiraDisplay'; } catch { /* fonte ausente: Helvetica */ }
+  let headingNumber = 0;
   const PW = doc.page.width;
   const PH = doc.page.height;
   const left = doc.page.margins.left;
@@ -37,15 +52,39 @@ export async function renderPdf(spec) {
     });
   };
 
-  // ---------- capa ----------
-  doc.rect(0, 0, PW, PH * 0.56).fill(hex(t.dark));
-  doc.circle(PW - 40, 120, 170).fillOpacity(0.35).fill(hex(t.primary)).fillOpacity(1);
-  doc.circle(PW - 120, PH * 0.56, 90).fillOpacity(0.5).fill(hex(t.accent)).fillOpacity(1);
-  doc.rect(left, PH * 0.26, 6, 120).fill(hex(t.accent));
-  doc.font(FONT.bold).fontSize(32).fillColor('#FFFFFF').text(clean(spec.title), left + 24, PH * 0.26, { width: width - 90, lineGap: 2 });
-  if (spec.subtitle) doc.moveDown(0.5).font(FONT.regular).fontSize(14).fillColor('#CBD5E1').text(clean(spec.subtitle), left + 24, doc.y, { width: width - 90 });
+  // ---------- capa (4 modelos) ----------
   const date = new Intl.DateTimeFormat(langOf(spec.lang).locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
-  doc.font(FONT.bold).fontSize(11).fillColor(hex(t.primary)).text(clean([spec.author, date].filter(Boolean).join('   ·   ')), left, PH * 0.62, { width });
+  const byline = clean([spec.author, date].filter(Boolean).join('   ·   '));
+  if (variant === 'editorial') {
+    doc.rect(0, 0, PW, PH).fill(hex(t.light));
+    doc.rect(left, 70, width, 1.2).fill(hex(t.dark));
+    doc.font(FONT.bold).fontSize(9).fillColor(hex(t.primary)).text(clean(spec.subtitle ? spec.subtitle.split(/[.:—-]/)[0] : spec.title).toUpperCase().slice(0, 60), left, 82, { width, characterSpacing: 2 });
+    doc.font(DISPLAY).fontSize(46).fillColor(hex(t.dark)).text(clean(spec.title), left, PH * 0.3, { width, lineGap: 2 });
+    if (spec.subtitle) doc.moveDown(0.6).font(FONT.regular).fontSize(15).fillColor(hex(t.muted)).text(clean(spec.subtitle), left, doc.y, { width: width * 0.8 });
+    doc.rect(0, PH * 0.8, PW, PH * 0.2).fill(hex(t.primary));
+    doc.font(FONT.bold).fontSize(11).fillColor('#FFFFFF').text(byline, left, PH * 0.8 + 34, { width });
+  } else if (variant === 'minimal') {
+    doc.rect(left, PH * 0.34, 14, 14).fill(hex(t.accent));
+    doc.font(DISPLAY).fontSize(36).fillColor(hex(t.dark)).text(clean(spec.title), left, PH * 0.34 + 34, { width: width * 0.86, lineGap: 3 });
+    if (spec.subtitle) doc.moveDown(0.5).font(FONT.regular).fontSize(13).fillColor(hex(t.muted)).text(clean(spec.subtitle), left, doc.y, { width: width * 0.75 });
+    doc.moveTo(left, PH - 120).lineTo(left + width, PH - 120).lineWidth(0.6).strokeColor(hex(tint(t.dark, 0.7))).stroke();
+    doc.font(FONT.regular).fontSize(10).fillColor(hex(t.muted)).text(byline, left, PH - 106, { width });
+  } else if (variant === 'impacto') {
+    doc.rect(0, 0, PW, PH).fill(hex(t.primary));
+    doc.polygon([PW * 0.45, PH], [PW, PH * 0.48], [PW, PH]).fill(hex(t.accent));
+    doc.polygon([0, PH * 0.9], [PW * 0.3, PH], [0, PH]).fillOpacity(0.25).fill('#000000').fillOpacity(1);
+    doc.font(DISPLAY).fontSize(44).fillColor('#FFFFFF').text(clean(spec.title).toUpperCase(), left, PH * 0.2, { width: width * 0.92, lineGap: 1 });
+    if (spec.subtitle) doc.moveDown(0.6).font(FONT.regular).fontSize(15).fillColor(hex(tint(t.primary, 0.75))).text(clean(spec.subtitle), left, doc.y, { width: width * 0.8 });
+    doc.font(FONT.bold).fontSize(11).fillColor('#FFFFFF').text(byline, left, PH * 0.62, { width });
+  } else {
+    doc.rect(0, 0, PW, PH * 0.56).fill(hex(t.dark));
+    doc.circle(PW - 40, 120, 170).fillOpacity(0.35).fill(hex(t.primary)).fillOpacity(1);
+    doc.circle(PW - 120, PH * 0.56, 90).fillOpacity(0.5).fill(hex(t.accent)).fillOpacity(1);
+    doc.rect(left, PH * 0.26, 6, 120).fill(hex(t.accent));
+    doc.font(DISPLAY).fontSize(32).fillColor('#FFFFFF').text(clean(spec.title), left + 24, PH * 0.26, { width: width - 90, lineGap: 2 });
+    if (spec.subtitle) doc.moveDown(0.5).font(FONT.regular).fontSize(14).fillColor('#CBD5E1').text(clean(spec.subtitle), left + 24, doc.y, { width: width - 90 });
+    doc.font(FONT.bold).fontSize(11).fillColor(hex(t.primary)).text(byline, left, PH * 0.62, { width });
+  }
   doc.addPage();
 
   // ---------- conteúdo ----------
@@ -55,8 +94,29 @@ export async function renderPdf(spec) {
         const size = [20, 15, 12.5][b.level - 1];
         ensure(size * 3 + 30);
         doc.moveDown(b.level === 1 ? 0.9 : 0.6);
-        doc.font(FONT.bold).fontSize(size).fillColor(hex(b.level === 2 ? t.dark : t.primary)).text(clean(b.text.replace(/\*\*/g, '')), left, doc.y, { width });
-        if (b.level === 1) { const y = doc.y + 4; doc.rect(left, y, 42, 3).fill(hex(t.accent)); doc.y = y + 12; } else doc.moveDown(0.3);
+        const headText = clean(b.text.replace(/\*\*/g, ''));
+        if (b.level === 1) {
+          headingNumber += 1;
+          // Títulos de seção em 4 modelos.
+          if (variant === 'editorial') {
+            doc.font(FONT.bold).fontSize(9).fillColor(hex(t.accent)).text(String(headingNumber).padStart(2, '0'), left, doc.y, { width, characterSpacing: 2 });
+            doc.font(DISPLAY).fontSize(size + 2).fillColor(hex(t.dark)).text(headText, left, doc.y + 2, { width });
+            const y = doc.y + 5; doc.moveTo(left, y).lineTo(left + width, y).lineWidth(0.6).strokeColor(hex(tint(t.dark, 0.6))).stroke(); doc.y = y + 12;
+          } else if (variant === 'minimal') {
+            const y0 = doc.y; doc.rect(left, y0 + size * 0.32, 6, 6).fill(hex(t.accent));
+            doc.font(DISPLAY).fontSize(size).fillColor(hex(t.dark)).text(headText, left + 16, y0, { width: width - 16 }); doc.moveDown(0.4);
+          } else if (variant === 'impacto') {
+            const h = doc.font(DISPLAY).fontSize(size).heightOfString(headText, { width: width - 28 }) + 16;
+            const y0 = doc.y; doc.rect(left, y0, width, h).fill(hex(tint(t.primary, 0.88))); doc.rect(left, y0, 5, h).fill(hex(t.primary));
+            doc.font(DISPLAY).fontSize(size).fillColor(hex(t.dark)).text(headText, left + 18, y0 + 8, { width: width - 28 }); doc.y = y0 + h + 10;
+          } else {
+            doc.font(DISPLAY).fontSize(size).fillColor(hex(t.primary)).text(headText, left, doc.y, { width });
+            const y = doc.y + 4; doc.rect(left, y, 42, 3).fill(hex(t.accent)); doc.y = y + 12;
+          }
+        } else {
+          doc.font(b.level === 2 ? DISPLAY : FONT.bold).fontSize(size).fillColor(hex(b.level === 2 ? t.dark : t.primary)).text(headText, left, doc.y, { width });
+          doc.moveDown(0.3);
+        }
         break;
       }
       case 'bullets':

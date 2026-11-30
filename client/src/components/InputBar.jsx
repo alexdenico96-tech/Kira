@@ -3,7 +3,7 @@ import { ImagePlus, Mic, Square, X, ArrowUp, Sparkles } from "lucide-react";
 import { fileToBase64 } from "../lib/api.js";
 import KiraVoiceWave from "./KiraVoiceWave";
 
-export default function InputBar({ value, onChange, onSubmit, loading, autoFocus }) {
+export default function InputBar({ value, onChange, onSubmit, onStop, loading, autoFocus }) {
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
   const mediaRecorderRef = useRef(null);
@@ -178,6 +178,14 @@ export default function InputBar({ value, onChange, onSubmit, loading, autoFocus
     }
   }
 
+  // Esc também para a geração.
+  useEffect(() => {
+    if (!loading || !onStop) return undefined;
+    const onKey = e => { if (e.key === "Escape") onStop(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [loading, onStop]);
+
   const canSubmit = !loading && !recording && !audioProcessing && Boolean(value.trim() || pendingImage || pendingAudio);
 
   return (
@@ -218,7 +226,12 @@ export default function InputBar({ value, onChange, onSubmit, loading, autoFocus
             </button>
             <div className="ml-2 hidden items-center gap-1.5 text-xs text-mist sm:flex"><Sparkles size={13} className="text-neon" /><span>Kira AI</span></div>
           </div>
-          <button type="submit" disabled={!canSubmit} aria-label="Enviar mensagem" title="Enviar mensagem" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-neon text-white shadow-lg shadow-neon/10 hover:brightness-110 disabled:bg-panel2 disabled:text-mist disabled:shadow-none"><ArrowUp size={19} strokeWidth={2.5} /></button>
+          {loading && onStop ? (
+            // KIRA_STOP_V1: enquanto a Kira gera, o botão de enviar vira "Parar".
+            <button type="button" onClick={onStop} aria-label="Parar geração" title="Parar geração (Esc)" className="kira-stop-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white"><Square size={13} fill="currentColor" strokeWidth={0} /></button>
+          ) : (
+            <button type="submit" disabled={!canSubmit} aria-label="Enviar mensagem" title="Enviar mensagem" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-neon text-white shadow-lg shadow-neon/10 hover:brightness-110 disabled:bg-panel2 disabled:text-mist disabled:shadow-none"><ArrowUp size={19} strokeWidth={2.5} /></button>
+          )}
         </div>
       </div>
       <p className="mt-2 hidden text-center text-[11px] text-mist sm:block">Enter para enviar · Shift + Enter para nova linha</p>

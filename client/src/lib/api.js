@@ -73,9 +73,10 @@ export const sendMessage = (token, message, conversationId, { image, images, aud
 
 // KIRA_PROGRESS_STREAM_V1: recebe as fases em tempo real (NDJSON) e devolve a resposta final.
 // Se o servidor responder JSON comum (versão antiga), funciona igual ao sendMessage.
-export async function sendMessageStream(token, message, conversationId, { image, images, audio, artifactId } = {}, onProgress) {
+export async function sendMessageStream(token, message, conversationId, { image, images, audio, artifactId, signal } = {}, onProgress) {
   const res = await fetch(`${BASE}/chat`, {
     method: "POST",
+    signal, // KIRA_STOP_V1: botão Parar
     headers: {
       "Content-Type": "application/json",
       Accept: "application/x-ndjson",

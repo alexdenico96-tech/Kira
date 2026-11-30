@@ -1,6 +1,6 @@
 // KIRA_FILES_V1 — especificação comum dos arquivos gerados pela Kira.
 // O modelo descreve o CONTEÚDO (blocos, planilhas, slides); o servidor monta o arquivo com acabamento profissional.
-import { THEME_NAMES } from './themes.js';
+import { THEME_NAMES, DOC_STYLES } from './themes.js';
 import { langOf, CURRENCIES } from './language.js';
 
 export const FORMATS = {
@@ -115,6 +115,7 @@ export function normalizeSpec(input = {}, format, { lang = 'pt', currency } = {}
     subtitle: str(raw.subtitle, 300),
     author: str(raw.author, 120),
     theme,
+    style: DOC_STYLES.includes(String(raw.style || '').toLowerCase()) ? String(raw.style).toLowerCase() : null,
     fileName: safeFileName(raw.fileName || raw.title, FORMATS[format].ext),
     blocks: [],
     sheets: [],
@@ -195,7 +196,8 @@ export const CREATE_FILE_TOOL = {
       fileName: { type: 'STRING', description: 'Nome curto do arquivo, sem extensão.' },
       title: { type: 'STRING' }, subtitle: { type: 'STRING' }, author: { type: 'STRING' },
       currency: { type: 'STRING', description: 'Código ISO da moeda (BRL, USD, EUR, MXN, ARS, COP, CLP, PEN, GBP).' },
-      theme: { type: 'STRING', enum: THEME_NAMES, description: 'corporativo (negócios), executivo (diretoria, elegante, escuro), moderno (tecnologia), natureza (sustentabilidade, saúde, jardinagem), criativo (hobbies, eventos, culinária, escola), minimalista (acadêmico, sóbrio), oceano (viagens, turismo).' },
+      theme: { type: 'STRING', enum: THEME_NAMES, description: 'Paleta. Negócios: corporativo, executivo, grafite, safira, esmeralda, noturno. Tecnologia: moderno, safira, noturno, grafite, lavanda. Criativo/eventos/culinária/escola: criativo, lavanda, solar, terracota, vinho. Natureza/saúde: natureza, esmeralda, terracota, oceano. Acadêmico/sóbrio: minimalista, executivo, vinho, grafite. Viagens: oceano, solar, terracota, esmeralda. Varie: não use sempre a primeira opção.' },
+      style: { type: 'STRING', enum: DOC_STYLES, description: 'Modelo de layout: geometrico, editorial, minimal ou impacto. Só preencha se o usuário pediu um estilo; senão deixe vazio (a Kira varia).' },
       blocks: {
         type: 'ARRAY', description: 'PDF/Word: conteúdo em ordem.',
         items: { type: 'OBJECT', properties: {
@@ -271,7 +273,7 @@ Regras:
 - Citações (layout quote) só de pessoas reais com frases conhecidas, ou do próprio usuário se ele forneceu; nunca atribua frases inventadas.
 - Termine apresentações com um slide closing (agradecimento, próximos passos ou contato).
 - Se o pedido se referir à conversa anterior ("isso", "essa resposta", "lo que hablamos"), use esse conteúdo.
-- Escolha o "theme" que combina com o assunto (negócios → corporativo/executivo; tecnologia → moderno; hobbies, culinária, escola, festas → criativo; saúde/meio ambiente → natureza; viagens → oceano; acadêmico → minimalista).
+- Escolha o "theme" que combina com o assunto, variando entre as opções da família (ex.: negócios pode ser corporativo, executivo, grafite, safira, esmeralda ou noturno). Se o usuário pediu cores, escolha o tema mais próximo delas.
 - currency = "${currency}" salvo se o pedido citar outra moeda.
 ${guide}${fixes}
 Chame create_file com format="${format}".`;

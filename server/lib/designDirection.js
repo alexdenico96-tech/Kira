@@ -3,6 +3,13 @@
 // (paleta, tipografia, raio, sombras, seções e imagens) antes de chamar o modelo.
 // Sem isso o modelo cai em "tema genérico" (gradiente roxo, Inter, cards iguais).
 
+import { chooseArtDirection, googleFontsHref as fontsHref } from './artDirection.js';
+
+// KIRA_ART_DIRECTION_V1: a direção de arte é sorteada UMA vez por pedido (index.js guarda na requisição);
+// as passadas de correção reutilizam a mesma.
+let directionResolver = () => null;
+export function setArtDirectionResolver(fn) { directionResolver = typeof fn === 'function' ? fn : () => null; }
+
 const DOMAINS = [
   {
     id: 'automotivo',
@@ -248,12 +255,17 @@ export function detectDomain(message = '') {
   return DOMAINS.find(d => d.test.test(String(message))) || DEFAULT_DOMAIN;
 }
 
-export function buildDesignBrief(message = '') {
+export function buildDesignBrief(message = '', direction = directionResolver()) {
   const text = String(message);
   let design = { ...detectDomain(text) };
+  if (direction) {
+    design = { ...design, mood: `${direction.mood} (segmento: ${design.mood})`, palette: { ...direction.palette }, fonts: { ...direction.fonts }, radius: direction.radius };
+  }
   design.palette = { ...design.palette };
   const appliedStyles = [];
   for (const style of STYLES) {
+    if (direction && !['dark', 'light'].includes(style.id)) continue; // a direção de arte já traduz o estilo pedido
+    if (direction && ['dark', 'light'].includes(style.id)) { if (style.test.test(text)) appliedStyles.push(style.id); continue; } // paleta já escolhida conforme o tema
     if (style.test.test(text)) {
       design = style.apply(design);
       appliedStyles.push(style.id);
@@ -278,7 +290,8 @@ export function buildDesignBrief(message = '') {
     sections: design.sections,
     imagery: design.imagery,
     requestedColors: colors,
-    references: extractReferences(text)
+    references: extractReferences(text),
+    direction
   };
 }
 
@@ -287,16 +300,13 @@ export function projectImageUrl(prompt, width = 1200, height = 800, seed = 1) {
   return `https://image.pollinations.ai/prompt/${encoded}?width=${width}&height=${height}&seed=${seed}&nologo=true`;
 }
 
-function googleFontsHref(fonts) {
-  const fam = [fonts.display, fonts.body]
-    .filter((v, i, a) => v && a.indexOf(v) === i)
-    .map(f => `family=${f.replace(/ /g, '+')}:wght@400;500;600;700`)
-    .join('&');
-  return `https://fonts.googleapis.com/css2?${fam}&display=swap`;
-}
+// Pesos corretos por fonte (o link antigo pedia 400–700 para todas e quebrava em fontes de peso único).
+const googleFontsHref = fonts => fontsHref([fonts.display, fonts.body, fonts.mono]);
 
 export function designBriefPrompt(message = '', stack = 'vanilla-web') {
-  const b = buildDesignBrief(message);
+  const direction = directionResolver() || chooseArtDirection({ domain: detectDomain(message).id, message, dark: /\b(dark|escur[oa]|modo escuro|preto|black)\b/i.test(message), light: /\b(claro|light|branco)\b/i.test(message) });
+  const b = buildDesignBrief(message, direction);
+  const d = b.direction;
   const p = b.palette;
   const userColors = [...b.requestedColors.hex, ...b.requestedColors.named.map(c => `${c.name} (${c.hex})`)];
   const sampleImg = projectImageUrl(`${b.imagery}, <descreva a cena exata em inglês>`, 1200, 800, 7);
@@ -314,16 +324,34 @@ DESIGN TOKENS — declare em :root em ${styleTarget} e use SEMPRE via var(), nun
   --primary: ${p.primary}; --accent: ${p.accent};
   --radius: ${b.radius}; --shadow-sm: 0 1px 2px rgb(0 0 0 / .06), 0 1px 3px rgb(0 0 0 / .08);
   --shadow-lg: 0 10px 30px -10px rgb(0 0 0 / .25);
-  --font-display: '${b.fonts.display}', system-ui, sans-serif; --font-body: '${b.fonts.body}', system-ui, sans-serif;
+  --font-display: '${b.fonts.display}', ${/Serif|Garamond|Fraunces|Mincho|Playfair|Bodoni|Gloock|Lora|Literata|Cormorant/.test(b.fonts.display) ? 'Georgia, serif' : 'system-ui, sans-serif'}; --font-body: '${b.fonts.body}', system-ui, sans-serif;${d?.mono ? ` --font-mono: '${d.mono}', ui-monospace, monospace;` : ''}
   --space-1: .25rem; --space-2: .5rem; --space-3: 1rem; --space-4: 1.5rem; --space-5: 2.5rem; --space-6: 4rem; --space-7: 6rem;
-- Tipografia: carregue as fontes com <link href="${googleFontsHref(b.fonts)}" rel="stylesheet"> (com preconnect para fonts.googleapis.com e fonts.gstatic.com). Títulos com --font-display, texto com --font-body. Escala fluida com clamp(): h1 clamp(2.4rem, 5vw, 4.5rem), h2 clamp(1.8rem, 3.2vw, 2.8rem), corpo 1rem–1.125rem, line-height 1.6 no corpo e 1.1 nos títulos, letter-spacing levemente negativo em títulos grandes.
+- Tipografia: carregue as fontes com EXATAMENTE este link: <link href="${googleFontsHref({ ...b.fonts, mono: d?.mono })}" rel="stylesheet"> (com preconnect para fonts.googleapis.com e fonts.gstatic.com). Títulos com --font-display, texto com --font-body. Escala fluida com clamp(): h1 clamp(2.4rem, 5vw, 4.5rem), h2 clamp(1.8rem, 3.2vw, 2.8rem), corpo 1rem–1.125rem, line-height 1.6 no corpo e 1.1 nos títulos, letter-spacing levemente negativo em títulos grandes.
 
-ESTRUTURA DE PÁGINA RECOMENDADA (adapte ao pedido, sem remover nada que o usuário pediu): ${b.sections.join(' → ')}.
+${d ? `DIREÇÃO DE ARTE SORTEADA: "${d.name}" — este site NÃO pode parecer um template genérico. Siga esta linguagem visual em todas as seções:
+- Conceito: ${d.mood}.
+- Hero: ${d.hero}.
+- Composições a usar: ${d.layouts.join('; ')}.
+- Recursos/serviços: monte como ${d.featureHint} (não como 3 cards iguais com ícone).
+- Depoimentos (se houver): ${d.testimonialHint}.
+- Assinatura visual (aplique pelo menos 3): ${d.signature.join('; ')}.
+- Movimento: ${d.motion.join('; ')}. Sempre com @media (prefers-reduced-motion: reduce) desligando as animações.
+- Evite nesta direção: ${d.donts.join(', ')}.
+- O conteúdo segue o segmento (${b.domain}); a FORMA segue a direção de arte. Se o usuário pediu um estilo/layout específico, o pedido vence.
+` : ''}
+CONTEÚDO DA PÁGINA (o que precisa existir; a ordem e a forma seguem a direção de arte; adapte ao pedido, sem remover nada que o usuário pediu): ${b.sections.join(' → ')}.
+
+PADRÃO DE CÓDIGO (nível de desenvolvedor sênior):
+- HTML semântico (header, nav, main, section com aria-labelledby, article, footer), um h1, hierarquia de títulos correta, labels em todos os campos, botões <button> e links <a>.
+- CSS organizado: tokens em :root, depois base, layout, componentes e utilitários; classes com nomes descritivos (ex.: .hero__title); nada de estilos inline; unidades fluidas (clamp, min, max), CSS Grid/Flex, container queries quando úteis.
+- JavaScript sem erros: sem variáveis globais soltas, todo querySelector protegido (if (!el) return), eventos com addEventListener, IntersectionObserver para revelar ao rolar, nenhum console.log, nenhuma dependência externa não declarada.
+- Acessibilidade: foco visível, aria-expanded no menu mobile, alt descritivo, contraste AA, navegação por teclado funcionando.
+- Desempenho: imagens com width/height ou aspect-ratio, loading="lazy" fora do hero, animações só com transform/opacity.
 
 REGRAS DE ACABAMENTO VISUAL:
 1. Layout: container max-width 1200px centralizado com padding lateral; seções com padding vertical var(--space-6)–var(--space-7); grids com CSS Grid (repeat(auto-fit, minmax(280px, 1fr))) e gap consistente.
 2. Hierarquia: um único h1 forte no hero; cada seção com eyebrow (rótulo pequeno em caixa alta), título e subtítulo em --muted; CTAs primário (fundo --primary) e secundário (contorno).
-3. Componentes: cards com fundo --surface, borda 1px sutil, --radius, --shadow-sm e no hover translateY(-4px) + --shadow-lg; botões com padding .875rem 1.5rem, peso 600, transições 200ms ease; inputs com altura ≥ 44px e foco visível (outline 2px var(--primary) com offset).
+3. Componentes: seguem a direção de arte (bordas, raios, sombras e botões no estilo dela — não use o mesmo card padrão em tudo); botões com área de toque ≥ 44px e transições 200ms; inputs com altura ≥ 44px e foco visível (outline 2px var(--primary) com offset).
 4. Estados: :hover, :focus-visible e :active em TODOS os elementos clicáveis; header com fundo sólido/blur ao rolar; menu mobile funcional (hamburger) abaixo de 768px.
 5. Responsividade: mobile-first com @media (min-width: 640px), (min-width: 960px); nada pode estourar horizontalmente em 375px; imagens com max-width:100%, aspect-ratio definido e object-fit: cover.
 6. Imagens: NÃO invente URLs do Unsplash/Pexels (quase sempre quebram) nem caminhos locais inexistentes. Para cada imagem de conteúdo use uma URL gerada com a descrição exata da cena, em inglês, no formato:
@@ -333,7 +361,7 @@ REGRAS DE ACABAMENTO VISUAL:
 8. Conteúdo: textos reais e específicos do negócio em português (nomes, preços em R$, horários, endereços plausíveis); nada de lorem ipsum, "Título aqui" ou "Item 1".
 9. Contraste: texto sobre fundo com contraste WCAG AA (≥ 4.5:1); texto sobre fotos sempre com overlay gradiente escuro.
 10. Detalhes que elevam a qualidade: scroll-behavior: smooth, ::selection com --primary, animação de entrada discreta (IntersectionObserver ou @keyframes com prefers-reduced-motion respeitado), favicon em SVG inline via data URI.
-11. Evite clichês genéricos de IA (gradiente roxo-azul em tudo, todos os cards idênticos, hero centralizado sem imagem) a menos que o usuário peça.`;
+11. Evite clichês genéricos de IA: gradiente roxo-azul em tudo, hero centralizado com dois botões + grade de 3 cards com ícone, "Bem-vindo ao nosso site", seções todas com o mesmo layout. Cada seção deve ter uma composição diferente da anterior.`;
 }
 
 // Usado na edição: lembra o modelo de manter o sistema visual existente.

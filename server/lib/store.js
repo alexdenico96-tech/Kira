@@ -82,6 +82,16 @@ export async function initStore() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );`);
   await pool.query(`CREATE INDEX IF NOT EXISTS user_memories_user_idx ON user_memories(user_id, updated_at DESC);`);
+  // KIRA_ART_DIRECTION_V1: estilos visuais já usados por usuário (sites e documentos), para não repetir.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS design_history (
+      id BIGSERIAL PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      choice TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS design_history_user_idx ON design_history(user_id, kind, created_at DESC);`);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS generated_files (
       id UUID PRIMARY KEY,
@@ -625,6 +635,17 @@ export async function countUserMessages(userId, conversationId) {
 }
 
 // Ficha do projeto: pedido original + checklist, para edições futuras não quebrarem o que foi pedido.
+export async function recordDesignChoice(userId, kind, choice) {
+  await pool.query(`INSERT INTO design_history (user_id, kind, choice) VALUES ($1, $2, $3)`, [String(userId), kind, String(choice).slice(0, 80)]);
+  // guarda só as 30 mais recentes por tipo
+  await pool.query(`DELETE FROM design_history WHERE user_id = $1 AND kind = $2 AND id NOT IN (SELECT id FROM design_history WHERE user_id = $1 AND kind = $2 ORDER BY created_at DESC LIMIT 30)`, [String(userId), kind]);
+}
+
+export async function recentDesignChoices(userId, kind, limit = 6) {
+  const { rows } = await pool.query(`SELECT choice FROM design_history WHERE user_id = $1 AND kind = $2 ORDER BY created_at DESC LIMIT $3`, [String(userId), kind, limit]);
+  return rows.map(r => r.choice);
+}
+
 export async function saveProjectBrief(userId, artifactId, brief) {
   await pool.query(`UPDATE artifacts SET brief = $3 WHERE id = $1 AND user_id = $2`, [artifactId, userId, JSON.stringify(brief)]);
 }
