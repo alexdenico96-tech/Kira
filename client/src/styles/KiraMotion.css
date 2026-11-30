@@ -699,6 +699,60 @@ html.light {
 .kira-carousel__copy { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--kira-text); border: 1px solid var(--kira-line); transition: border-color .2s ease; }
 .kira-carousel__copy:hover { border-color: var(--file-color); }
 
+/* KIRA_PROGRESS_COMPACT_V1: processo recolhido numa linha; a setinha abre as fases. */
+.kira-progress--compact {
+  display: inline-block;
+  width: min(100%, 520px);
+  padding: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  transition: border-radius .25s ease;
+}
+.kira-progress--compact.is-open { border-radius: 20px; }
+.kira-progress__toggle {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 10px 14px;
+  text-align: left;
+  color: var(--kira-text);
+  background: transparent;
+  cursor: pointer;
+}
+.kira-progress__toggle:focus-visible { outline: 2px solid var(--kira-accent2); outline-offset: -2px; border-radius: 16px; }
+.kira-progress--compact .kira-progress__orb { width: 11px; height: 11px; }
+.kira-progress__now { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1; }
+.kira-progress__current {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: kiraStepIn .4s cubic-bezier(.2, .8, .2, 1) both;
+}
+.kira-progress--compact .kira-progress__meta { margin-top: 0; white-space: nowrap; flex-shrink: 0; }
+.kira-progress__chevron { flex-shrink: 0; color: var(--kira-muted); transition: transform .25s ease, color .2s ease; }
+.kira-progress__toggle:hover .kira-progress__chevron { color: var(--kira-text); }
+.kira-progress__chevron.is-open { transform: rotate(180deg); }
+.kira-progress__steps { padding: 2px 16px 14px 18px; margin: 0; }
+.kira-progress--compact .kira-progress__bar { margin: 0; border-radius: 0; height: 2px; }
+
+/* Texto com brilho passando (como "pensando…"). */
+.kira-shimmer {
+  background: linear-gradient(100deg, var(--kira-muted) 20%, var(--kira-text) 40%, var(--kira-light-1) 50%, var(--kira-text) 60%, var(--kira-muted) 80%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: kiraStepIn .4s cubic-bezier(.2, .8, .2, 1) both, kiraShimmer 2.4s linear infinite;
+}
+@keyframes kiraShimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .kira-shimmer { animation: none; color: var(--kira-text); background: none; }
+}
+
 /* ---------- PÁGINA DE ENTRADA ---------- */
 
 .kira-landing { overflow-x: hidden; }
